@@ -1,0 +1,138 @@
+#include <WiFi.h>
+#include <WebServer.h>
+
+// Motor pins
+#define MOTOR_B_FWD 12
+#define MOTOR_B_BACK 13
+#define MOTOR_A_FWD 14
+#define MOTOR_A_BACK 27
+
+// Steering timing
+#define STEER_DURATION 200  // ms
+
+// Wi-Fi AP credentials
+const char* ssid = "RobotCar";
+const char* password = "12345678";
+
+// Web server on port 80
+WebServer server(80);
+
+void setup() {
+  Serial.begin(115200);
+
+  // Motor pins
+  pinMode(MOTOR_B_FWD, OUTPUT);
+  pinMode(MOTOR_B_BACK, OUTPUT);
+  pinMode(MOTOR_A_FWD, OUTPUT);
+  pinMode(MOTOR_A_BACK, OUTPUT);
+
+  stopCar(); // Ensure motors are off
+
+  // Start Wi-Fi AP
+  WiFi.softAP(ssid, password);
+  Serial.println("Access Point started: " + String(ssid));
+  Serial.println("IP address: " + WiFi.softAPIP().toString());
+
+  // Web server routes
+  server.on("/", handleRoot);
+  server.on("/forward", [](){ goForward(255); server.send(200, "text/plain", "forward"); });
+  server.on("/back", [](){ goBack(255); server.send(200, "text/plain", "back"); });
+  server.on("/left", [](){ goLeft(); server.send(200, "text/plain", "left"); });
+  server.on("/right", [](){ goRight(); server.send(200, "text/plain", "right"); });
+  server.on("/stop", [](){ stopCar(); server.send(200, "text/plain", "stop"); });
+  server.on("/center", [](){ centerSteering(); server.send(200, "text/plain", "center"); });
+
+  server.begin();
+  Serial.println("Web server started");
+}
+
+void loop() {
+  server.handleClient();
+}
+
+// ---------------- Motor functions ----------------
+
+void goForward(int speed) {
+  analogWrite(MOTOR_B_FWD, 0);
+  analogWrite(MOTOR_B_BACK, speed);
+  Serial.println("Command: FORWARD");
+}
+
+void goBack(int speed) {
+  analogWrite(MOTOR_B_FWD, speed);
+  analogWrite(MOTOR_B_BACK, 0);
+  Serial.println("Command: BACK");
+}
+
+void goLeft() {
+  analogWrite(MOTOR_A_FWD, 0);
+  analogWrite(MOTOR_A_BACK, 255);
+  Serial.println("Command: LEFT");
+  delay(STEER_DURATION);
+  centerSteering();
+}
+
+void goRight() {
+  analogWrite(MOTOR_A_FWD, 255);
+  analogWrite(MOTOR_A_BACK, 0);
+  Serial.println("Command: RIGHT");
+  delay(STEER_DURATION);
+  centerSteering();
+}
+
+void stopCar() {
+  analogWrite(MOTOR_B_FWD, 0);
+  analogWrite(MOTOR_B_BACK, 0);
+  analogWrite(MOTOR_A_FWD, 0);
+  analogWrite(MOTOR_A_BACK, 0);
+  Serial.println("Command: STOP");
+}
+
+void centerSteering() {
+  analogWrite(MOTOR_A_FWD, 0);
+  analogWrite(MOTOR_A_BACK, 0);
+  Serial.println("Command: CENTER");
+}
+
+// ---------------- Web page ----------------
+
+void handleRoot() {
+  String page = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot Car Control</title>
+<style>
+button { width: 80px; height: 80px; font-size: 16px; margin:5px; }
+</style>
+</head>
+<body>
+<h2>Robot Car Control</h2>
+<button onmousedown="send('forward')" onmouseup="send('stop')">FWD</button><br>
+<button onmousedown="send('left')" onmouseup="send('center')">LEFT</button>
+<button onmousedown="send('stop')" onmouseup="send('stop')">STOP</button>
+<button onmousedown="send('right')" onmouseup="send('center')">RIGHT</button><br>
+<button onmousedown="send('back')" onmouseup="send('stop')">BACK</button>
+
+<script>
+function send(cmd) {
+  fetch('/' + cmd);
+}
+document.addEventListener('keydown', function(e) {
+  if(e.key === "ArrowUp") send('forward');
+  if(e.key === "ArrowDown") send('back');
+  if(e.key === "ArrowLeft") send('left');
+  if(e.key === "ArrowRight") send('right');
+});
+document.addEventListener('keyup', function(e) {
+  send('center');
+  send('stop');
+});
+</script>
+</body>
+</html>
+)rawliteral";
+
+  server.send(200, "text/html", page);
+}
